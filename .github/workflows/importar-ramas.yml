@@ -1,6 +1,11 @@
-name: Importar ramas del repositorio PrograI-Semi-2026
+name: Importar versiones finales como snapshots
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/importar-ramas.yml"
   workflow_dispatch:
 
 permissions:
@@ -8,7 +13,7 @@ permissions:
 
 jobs:
   importar:
-    name: Transferir las cuatro ramas
+    name: Crear snapshots finales de las cuatro ramas
     runs-on: ubuntu-latest
     steps:
       - name: Descargar el repositorio destino
@@ -16,17 +21,36 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Obtener el historial del repositorio de origen
+      - name: Configurar identidad de la cuenta que realiza la importacion
         run: |
-          git remote add upstream https://github.com/luishernandezpw/PrograI-Semi-2026.git
-          git fetch upstream --prune
+          git config user.name "isaias-hg"
+          git config user.email "isaiash.g.141008@gmail.com"
 
-      - name: Publicar las cuatro ramas sin sobrescribir otras
+      - name: Obtener las cuatro versiones finales del origen
+        shell: bash
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/luishernandezpw/PrograI-Semi-2026.git
+          git fetch upstream             +refs/heads/master:refs/remotes/upstream/master             +refs/heads/academica:refs/remotes/upstream/academica             +refs/heads/estadistica:refs/remotes/upstream/estadistica             +refs/heads/webapp:refs/remotes/upstream/webapp
+
+      - name: Crear un commit de importacion por cada version final
         shell: bash
         run: |
           set -euo pipefail
 
+          BASE="$(git rev-parse HEAD)"
+          echo "Commit base del repositorio destino: $BASE"
+
           for branch in master academica estadistica webapp; do
-            echo "Transfiriendo la rama: $branch"
-            git push origin "refs/remotes/upstream/$branch:refs/heads/$branch"
+            if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+              echo "La rama $branch ya existe en destino. No se reemplazara."
+              exit 1
+            fi
+
+            TREE="$(git rev-parse "refs/remotes/upstream/$branch^{tree}")"
+            COMMIT="$(git commit-tree "$TREE" -p "$BASE" -m "Importar snapshot final de $branch desde luishernandezpw/PrograI-Semi-2026")"
+
+            echo "Creado commit $COMMIT para $branch"
+            git show -s --format="Autor: %an <%ae>%nCommit: %H%nMensaje: %s" "$COMMIT"
+            git push origin "$COMMIT:refs/heads/$branch"
           done
