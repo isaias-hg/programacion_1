@@ -1,4 +1,4 @@
-name: Importar versiones finales como snapshots
+name: Transferir historial completo de las cuatro ramas
 
 on:
   push:
@@ -12,45 +12,54 @@ permissions:
   contents: write
 
 jobs:
-  importar:
-    name: Crear snapshots finales de las cuatro ramas
+  transferir:
+    name: Importar historial y atribuir los commits a isaias-hg
     runs-on: ubuntu-latest
     steps:
-      - name: Descargar el repositorio destino
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Configurar identidad de la cuenta que realiza la importacion
+      - name: Configurar identidad
         run: |
-          git config user.name "isaias-hg"
-          git config user.email "isaiash.g.141008@gmail.com"
+          git config --global user.name "isaias-hg"
+          git config --global user.email "isaiash.g.141008@gmail.com"
 
-      - name: Obtener las cuatro versiones finales del origen
-        shell: bash
-        run: |
-          set -euo pipefail
-          git remote add upstream https://github.com/luishernandezpw/PrograI-Semi-2026.git
-          git fetch upstream             +refs/heads/master:refs/remotes/upstream/master             +refs/heads/academica:refs/remotes/upstream/academica             +refs/heads/estadistica:refs/remotes/upstream/estadistica             +refs/heads/webapp:refs/remotes/upstream/webapp
-
-      - name: Crear un commit de importacion por cada version final
+      - name: Descargar y reescribir el historial de origen
         shell: bash
         run: |
           set -euo pipefail
 
-          BASE="$(git rev-parse HEAD)"
-          echo "Commit base del repositorio destino: $BASE"
+          git clone --bare https://github.com/luishernandezpw/PrograI-Semi-2026.git origen.git
 
-          for branch in master academica estadistica webapp; do
-            if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
-              echo "La rama $branch ya existe en destino. No se reemplazara."
+          FILTER_BRANCH_SQUELCH_WARNING=1 git -C origen.git filter-branch -f --env-filter '
+            export GIT_AUTHOR_NAME="isaias-hg"
+            export GIT_AUTHOR_EMAIL="isaiash.g.141008@gmail.com"
+            export GIT_COMMITTER_NAME="isaias-hg"
+            export GIT_COMMITTER_EMAIL="isaiash.g.141008@gmail.com"
+          ' -- master academica estadistica webapp
+
+          echo "Commits unicos en las cuatro ramas:"
+          git -C origen.git rev-list --count master academica estadistica webapp
+
+          for rama in master academica estadistica webapp; do
+            if git -C origen.git log "$rama" --format="%an <%ae> | %cn <%ce>" | grep -vF "isaias-hg <isaiash.g.141008@gmail.com> | isaias-hg <isaiash.g.141008@gmail.com>"; then
+              echo "ERROR: se encontro un commit sin la autoria esperada en $rama."
               exit 1
             fi
+          done
 
-            TREE="$(git rev-parse "refs/remotes/upstream/$branch^{tree}")"
-            COMMIT="$(git commit-tree "$TREE" -p "$BASE" -m "Importar snapshot final de $branch desde luishernandezpw/PrograI-Semi-2026")"
+      - name: Publicar las cuatro ramas sin sobrescribir ramas existentes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
 
-            echo "Creado commit $COMMIT para $branch"
-            git show -s --format="Autor: %an <%ae>%nCommit: %H%nMensaje: %s" "$COMMIT"
-            git push origin "$COMMIT:refs/heads/$branch"
+          DESTINO="https://x-access-token:${GH_TOKEN}@github.com/isaias-hg/programacion_1.git"
+
+          for rama in master academica estadistica webapp; do
+            if git ls-remote --exit-code --heads "$DESTINO" "refs/heads/$rama" >/dev/null 2>&1; then
+              echo "La rama $rama ya existe en destino; no se reemplazara."
+              continue
+            fi
+
+            git -C origen.git push "$DESTINO" "refs/heads/$rama:refs/heads/$rama"
+            echo "Rama $rama publicada correctamente."
           done
