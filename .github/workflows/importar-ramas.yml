@@ -1,0 +1,32 @@
+name: Importar ramas del repositorio PrograI-Semi-2026
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  importar:
+    name: Transferir las cuatro ramas
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el repositorio destino
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Obtener el historial del repositorio de origen
+        run: |
+          git remote add upstream https://github.com/luishernandezpw/PrograI-Semi-2026.git
+          git fetch upstream --prune
+
+      - name: Publicar las cuatro ramas sin sobrescribir otras
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for branch in master academica estadistica webapp; do
+            echo "Transfiriendo la rama: $branch"
+            git push origin "refs/remotes/upstream/$branch:refs/heads/$branch"
+          done
